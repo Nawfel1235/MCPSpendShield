@@ -1,4 +1,4 @@
-# mcp-budget
+# MCP SpendShield
 
 Daily cost tracking and budget enforcement middleware for [FastMCP 4.x](https://gofastmcp.com).
 
@@ -7,14 +7,14 @@ Daily cost tracking and budget enforcement middleware for [FastMCP 4.x](https://
 ## Installation
 
 ~~~bash
-python -m pip install mcp-budget
+python -m pip install mcp-spendshield
 ~~~
 
 For development:
 
 ~~~bash
-git clone https://github.com/Nawfel1235/mcp-budget.git
-cd mcp-budget
+git clone https://github.com/Nawfel1235/MCPSpendShield.git
+cd MCPSpendShield
 python -m pip install -e ".[dev]"
 ~~~
 
