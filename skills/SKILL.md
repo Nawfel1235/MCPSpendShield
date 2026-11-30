@@ -5,11 +5,11 @@ description: Add daily cost tracking and budget enforcement to FastMCP 4.x serve
 
 # mcp-budget
 
-Use this package when a FastMCP server needs per-tool, per-client, and global cost accounting.
+Use this repository's middleware when a FastMCP server needs per-tool, per-client, and global cost accounting.
 
 ## Setup
 
-Install with python -m pip install mcp-budget and add MCPBudget to the server middleware stack.
+MCP SpendShield is not published on PyPI yet. Make the repository's source checkout available locally and follow its development setup; do not install the unrelated `mcp-budget` distribution from PyPI.
 
 ## Configuration
 
