@@ -1,0 +1,15 @@
+{
+  "name": "mcp-spendshield",
+  "version": "1.0.0",
+  "description": "Node.js MCP cost tracking and daily budget enforcement middleware.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "files": ["dist", "README.md", "LICENSE"],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "scripts": { "clean": "node -e \"import('node:fs').then(fs=>fs.rmSync('dist',{recursive:true,force:true}))\"", "build": "npm run clean && tsc -p tsconfig.json", "test": "npm run build && node --test" },
+  "devDependencies": { "typescript": "^5.9.3", "@types/node": "^24.10.1" },
+  "keywords": ["mcp", "fastmcp", "middleware", "cost-tracking", "budget", "observability"]
+}
