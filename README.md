@@ -6,11 +6,9 @@ Daily cost tracking and budget enforcement middleware for [FastMCP 4.x](https://
 
 ## Installation
 
-~~~bash
-python -m pip install mcp-spendshield
-~~~
+MCP SpendShield is not published on PyPI yet. The distribution name is reserved in this repository's project metadata; a public installation command will be added after the package is released.
 
-For development:
+For development, clone the repository and install the project with its development dependencies:
 
 ~~~bash
 git clone https://github.com/Nawfel1235/MCPSpendShield.git
@@ -81,7 +79,7 @@ Client identifiers are SHA-256 hashes of the HTTP Bearer API key. If no Bearer k
 
 await budget.status() returns a snapshot:
 
-~~~python
+~~~
 {
     "daily_total": 1.25,
     "per_tool": {"search_documents": 1.25},
@@ -147,7 +145,7 @@ MCP tools increasingly call paid APIs, hosted models, search providers, and comp
 
 ## Development
 
-~~~bash
+~~~
 python -m pip install -e ".[dev]"
 pytest
 ruff check .
