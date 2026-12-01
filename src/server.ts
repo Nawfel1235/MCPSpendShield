@@ -12,6 +12,7 @@ type EventRow = { id: number; tool: string; client: string; cost_usd: number; no
 const DAY = () => new Date().toISOString().slice(0, 10);
 const DB_PATH = resolve(process.env.MCP_BUDGET_DB_PATH || ".mcp-budget/budget.sqlite");
 mkdirSync(dirname(DB_PATH), { recursive: true, mode: 0o700 });
+try { chmodSync(dirname(DB_PATH), 0o700); } catch {}
 const db = new DatabaseSync(DB_PATH);
 try { chmodSync(DB_PATH, 0o600); } catch {}
 db.exec(`
@@ -196,7 +197,7 @@ server.setRequestHandler(CallToolRequestSchema,async req=>{
    case "budget_auto_configure": {
     let p:Limits;
     if(a.profile!==undefined) {
-     if(typeof a.profile!=="string"||!(a.profile in profiles)) throw new Error("Unknown profile");
+     if(typeof a.profile!=="string"||!Object.hasOwn(profiles,a.profile)) throw new Error("Unknown profile");
      p={...profiles[a.profile as keyof typeof profiles],maxPerToolUsd:{}};
     } else {
      const monthly=finite(a.monthly_budget_usd,"monthly_budget_usd",Number.MIN_VALUE);
@@ -213,7 +214,7 @@ server.setRequestHandler(CallToolRequestSchema,async req=>{
    case "budget_report":
    case "budget_export": {
     const from=text(a.from??DAY(),"from",10),to=text(a.to??DAY(),"to",10);
-    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(from)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(to)||from>to)throw new Error("from/to must be valid ordered UTC dates in YYYY-MM-DD format");
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||from>to)throw new Error("from/to must be valid ordered UTC dates in YYYY-MM-DD format");
     const rows=db.prepare("SELECT id,tool,client,cost_usd,note,timestamp FROM events WHERE substr(timestamp,1,10)>=? AND substr(timestamp,1,10)<=? ORDER BY timestamp ASC").all(from,to) as EventRow[];
     if(req.params.name==="budget_export")return out({from,to,events:rows});
     const top=a.top===undefined?20:finite(a.top,"top",1);

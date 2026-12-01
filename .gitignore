@@ -7,3 +7,8 @@ coverage/
 *.log
 .DS_Store
 Thumbs.db
+
+.mcp-budget/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal

@@ -10,5 +10,6 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
+RUN mkdir -p /app/.mcp-budget && chown -R node:node /app
 USER node
 CMD ["npm", "start"]

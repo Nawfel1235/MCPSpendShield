@@ -1,16 +1,45 @@
-{
-  "name": "mcp-budget",
-  "version": "2.0.0",
-  "description": "Standalone MCP server for spend tracking, budget policies, cost estimates and automated budget configuration.",
-  "type": "module",
-  "license": "MIT",
-  "engines": {"node": ">=20"},
-  "files": ["dist", "README.md", "LICENSE"],
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": {".": {"types": "./dist/index.d.ts", "import": "./dist/index.js"}},
-  "scripts": {"clean":"node -e \"import('node:fs').then(fs=>fs.rmSync('dist',{recursive:true,force:true}))\"","build":"npm run clean && tsc -p tsconfig.json","test":"npm run build && node --test","start":"node dist/server.js","mcp":"npm run build && npm start"},
-  "dependencies": {"@modelcontextprotocol/sdk":"^1.12.1"},
-  "devDependencies": {"typescript":"^5.9.3","@types/node":"^24.10.1"},
-  "keywords":["mcp","budget","cost-tracking","spend-management","usage-reporting","stdio-server"]
+﻿{
+    "name":  "mcp-budget",
+    "version":  "2.1.0",
+    "description":  "Persistent MCP budget guard with atomic reservations, spend limits and audit history.",
+    "type":  "module",
+    "license":  "MIT",
+    "engines":  {
+                    "node":  "\u003e=24.0.0"
+                },
+    "files":  [
+                  "dist",
+                  "README.md",
+                  "LICENSE"
+              ],
+    "main":  "./dist/index.js",
+    "types":  "./dist/index.d.ts",
+    "exports":  {
+                    ".":  {
+                              "types":  "./dist/index.d.ts",
+                              "import":  "./dist/index.js"
+                          }
+                },
+    "scripts":  {
+                    "clean":  "node -e \"import(\u0027node:fs\u0027).then(fs=\u003efs.rmSync(\u0027dist\u0027,{recursive:true,force:true}))\"",
+                    "build":  "npm run clean \u0026\u0026 tsc -p tsconfig.json",
+                    "test":  "npm run build \u0026\u0026 node --test",
+                    "start":  "node dist/server.js",
+                    "mcp":  "npm run build \u0026\u0026 npm start"
+                },
+    "dependencies":  {
+                         "@modelcontextprotocol/sdk":  "^1.12.1"
+                     },
+    "devDependencies":  {
+                            "typescript":  "^5.9.3",
+                            "@types/node":  "^24.10.1"
+                        },
+    "keywords":  [
+                     "mcp",
+                     "budget",
+                     "cost-tracking",
+                     "spend-management",
+                     "usage-reporting",
+                     "stdio-server"
+                 ]
 }
