@@ -12,7 +12,8 @@ const str=(v:unknown,n:string,max=120)=>{if(typeof v!=="string"||!v.trim()||v.le
 const client=(v:unknown)=>typeof v==="string"&&v.trim()?v.trim().slice(0,128):"default";
 const out=(v:unknown)=>({content:[{type:"text" as const,text:JSON.stringify(v,null,2)}]});
 function configure(p:Partial<Limits>){Object.assign(limits,p);budget=createMCPSpendShield({...limits,estimatedUsdPerToken:Number(process.env.MCP_BUDGET_USD_PER_TOKEN??0.000002)});for(const event of todayEvents())budget.tracker.record(event.tool,event.client,event.cost_usd);}
-function todayEvents(){const day=new Date().toISOString().slice(0,10);return events.filter(event=>event.timestamp.slice(0,10)===day);}\nfunction state(){return {...budget.status(),limits:structuredClone(limits),event_count:todayEvents().length,storage:"process-memory; event history is not durable and is lost on restart"};}
+function todayEvents(){const day=new Date().toISOString().slice(0,10);return events.filter(event=>event.timestamp.slice(0,10)===day);}
+function state(){return {...budget.status(),limits:structuredClone(limits),event_count:todayEvents().length,storage:"process-memory; event history is not durable and is lost on restart"};}
 const server=new Server({name:"mcp-budget",version:"2.0.0"},{capabilities:{tools:{}}});
 server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:[
 {name:"budget_status",description:"Read-only snapshot of the current UTC day: total recorded USD spend, remaining global allowance, per-tool and per-client totals, active limits, mode and event count. Use this first to inspect current state; use budget_report for ranked aggregates or budget_export for event-level records. Does not contact providers or change counters.",annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false},inputSchema:{type:"object",properties:{},additionalProperties:false}},
