@@ -1,114 +1,90 @@
 # MCP Budget
 
-A standalone Model Context Protocol (MCP) server and TypeScript middleware for manually tracking tool/provider costs, checking proposed spend against budgets, estimating token costs, and reporting usage.
+A standalone MCP server and TypeScript middleware for budget-aware tool execution, persistent spend accounting, atomic reservations and historical reporting.
 
-## What it does — and does not do
+## Security model
 
-MCP Budget maintains an in-memory ledger for costs explicitly submitted to it. An agent or integration should call `budget_check` before a billable operation and `budget_record_cost` afterward with the actual cost when available.
+MCP Budget is a local accounting and policy component. It does not intercept unrelated MCP servers automatically, read provider invoices, or impose a provider-side hard cap. Integrations must use the reservation workflow around paid operations:
 
-**It does not automatically intercept other MCP servers, inspect provider invoices, reserve budget during a check, or enforce a provider-side spending cap.** A pre-flight check is advisory: another concurrent operation may spend budget before the next record arrives. The standalone `budget_record_cost` tool always records the supplied cost, even if it puts the account over budget. The `warn`/`block` enforcement mode applies to the embedded `wrapToolHandler` middleware; in `block` mode that middleware throws after a wrapped operation returns and the resulting cost breaches a limit. It cannot undo the already completed provider operation.
+1. Call `budget_reserve` before the provider call. It atomically checks and reserves global, per-client and optional per-tool budget.
+2. Execute the provider operation only when the reservation succeeds (or when a warn-mode result is explicitly accepted).
+3. Call `budget_settle` with the actual cost. This removes the reservation and writes the actual charge in one SQLite transaction.
+4. If the operation is cancelled before execution, call `budget_release`.
 
-All amounts are USD. Daily counters use the UTC calendar day. Counters and event history exist only in process memory, are lost on restart, and are not a durable financial ledger. The event history retains at most the latest 5,000 events overall.
+`budget_check` is informational only and does not reserve funds. Multiple callers can all pass a check; use `budget_reserve` to avoid that race.
 
-## Tool selection guide
+A completed provider call cannot be undone. If actual cost exceeds the reservation, `budget_settle` always records the actual cost and flags the overrun. In `block` mode, new reservations that exceed a configured cap are rejected. Direct `budget_record_cost` calls that exceed a cap are rejected in block mode, but this cannot reverse a cost already incurred externally.
 
-| Goal | Tool | Changes local state? |
-|---|---|---:|
-| Inspect current totals, limits and remaining allowance | `budget_status` | No |
-| Check whether a proposed cost fits current limits | `budget_check` | No |
-| Record a completed operation's actual cost | `budget_record_cost` | Yes — appends an event |
-| Change selected limits or enforcement mode | `budget_set_limits` | Yes — updates policy |
-| Apply a preset or derive limits from a monthly budget | `budget_auto_configure` | Yes — replaces policy fields |
-| Estimate a call from token counts and supplied rates | `budget_estimate_cost` | No |
-| See ranked spend totals by tool and client | `budget_report` | No |
-| Inspect built-in preset values | `budget_list_profiles` | No |
-| Retrieve individual current-day events | `budget_export` | No |
-| Clear local counters and retained events | `budget_reset` | Yes — destructive |
+## Protections
 
-Recommended flow: `budget_estimate_cost` (when token pricing is known) → `budget_check` → perform the provider operation → `budget_record_cost` using actual spend → `budget_status` or `budget_report` to inspect.
+- Strict identifier validation for tool and client names; rejects prototype-sensitive names such as `__proto__`, `constructor`, and `prototype`.
+- Identifier character allow-pattern prevents control characters, whitespace, and arbitrary object/property names.
+- Mandatory positive global and per-client daily limits. `null` and zero limits are rejected; there is no unlimited mode.
+- Atomic SQLite transactions for reservations and settlement, including concurrent callers sharing the same database.
+- Persistent SQLite event history and policy settings across process restarts.
+- UTC daily accounting; historical reports and exports accept inclusive date ranges.
+- Database file is created under `.mcp-budget/budget.sqlite` by default. Keep this file on a persistent, access-controlled volume and back it up.
+- Caller-supplied token prices are explicitly marked unverified; the estimator never claims to validate provider pricing.
 
-## Tool contracts and parameter behavior
+## Tool reference
 
-### `budget_status`
-Read-only snapshot of current UTC-day spend, remaining global allowance, per-tool and per-client totals, active limits, mode and event count. Takes no arguments. Use `budget_report` for ranked aggregates or `budget_export` for individual events.
+| Tool | Purpose |
+|---|---|
+| `budget_status` | Current-day recorded spend, reserved amount, remaining allowance, limits and reservation count |
+| `budget_check` | Non-atomic preflight check; does not reserve |
+| `budget_reserve` | Atomically reserve a proposed amount before paid work |
+| `budget_settle` | Replace a reservation with the actual recorded cost |
+| `budget_release` | Release an unused reservation |
+| `budget_record_cost` | Record a cost without reservation; block mode rejects over-limit records |
+| `budget_set_limits` | Persistently update policy; null/zero caps are rejected |
+| `budget_auto_configure` | Apply a built-in preset or derive caps from monthly budget |
+| `budget_estimate_cost` | Calculate an estimate from caller-supplied token prices, marked unverified |
+| `budget_report` | Aggregate historical spend by tool/client for a date range |
+| `budget_export` | Export individual historical events for a date range |
+| `budget_list_profiles` | List built-in presets |
+| `budget_reset` | Destructive clear of all events and reservations; requires confirm=true |
 
-### `budget_check`
-Read-only pre-flight check. Required:
-- `tool`: non-empty billable tool/provider label, maximum 120 characters.
-- `cost_usd`: proposed USD cost; finite and non-negative.
+### Reservation behavior
 
-Optional:
-- `client_id`: caller grouping key. Missing or blank values use `default`. Use the same key when recording the cost.
+- `budget_reserve`: required `tool`, `cost_usd`; optional `client_id` and `ttl_seconds` (30–3600 seconds, default 900).
+- `budget_settle`: required `reservation_id` and `actual_cost_usd`; optional `note`.
+- `budget_release`: required `reservation_id`.
+- Reservations are included in global, per-tool and per-client availability checks and expire automatically.
+- In `block` mode an over-limit reservation is rejected. In `warn` mode it is created with `warning: true`; the caller decides whether to proceed.
 
-The result includes `allowed` and checks for global, matching tool and matching client limits. It does not reserve funds, record the proposal or call a provider. Treat it as advisory, especially when multiple operations may run concurrently.
+### Limits
 
-### `budget_record_cost`
-Appends a manually supplied cost and updates local totals. Required:
-- `tool`: non-empty label, maximum 120 characters.
-- `cost_usd`: finite, non-negative USD amount.
+Daily global and per-client caps must always be finite positive USD values. Omitting a field from `budget_set_limits` preserves it. Setting a cap to `null` is invalid. The per-tool map is optional; when supplied it replaces the full map, while the mandatory global and per-client caps remain in force.
 
-Optional:
-- `client_id`: grouping key; missing/blank becomes `default`, trimmed and capped at 128 characters.
-- `note`: explanation, truncated to 500 characters.
+Modes:
+- `warn`: allows over-limit reservations/records but marks them as warnings.
+- `block`: rejects over-limit reservations and direct over-limit records. Use reservations before executing provider work.
 
-Returns `recorded`, `over_budget`, the active `mode` and updated state. It records the amount even when over budget; `block` does not reject this standalone logging call. It cannot verify whether the supplied amount matches provider billing.
+### Historical reporting
 
-### `budget_set_limits`
-Partial policy update: supplied fields change and omitted fields remain unchanged.
-- `max_daily_usd`: finite non-negative number, or `null` to disable the global daily cap.
-- `max_per_client_usd`: finite non-negative number, or `null` to disable the per-client cap.
-- `max_per_tool_usd`: object mapping tool labels to finite non-negative USD caps. Supplying this property replaces the entire map; pass `{}` to clear all per-tool caps. Omit it to preserve the map.
-- `mode`: `warn` or `block`.
+`budget_report` and `budget_export` accept optional `from` and `to` dates in UTC `YYYY-MM-DD` format, inclusive. Both default to today. `budget_report.top` is an integer from 1 to 100 and defaults to 20 rows per grouping.
 
-In embedded middleware, `warn` logs a violation and permits the wrapped call; `block` throws `BudgetExceededError` after the wrapped handler has completed and the cost is evaluated. This is not a pre-call provider-side block. The standalone `budget_record_cost` tool only reports over-budget state. Changes are immediate but process-local. Use `budget_auto_configure` for a preset or monthly-budget calculation.
+## Built-in profiles
 
-### `budget_auto_configure`
-Select one of two mutually exclusive paths:
-- Preset path: set `profile` to `conservative`, `balanced` or `generous`. This takes precedence; any monthly/daily/mode arguments are ignored. Presets are:
-  - conservative: $5/day global, $2/day per client, `block`
-  - balanced: $25/day global, $10/day per client, `warn`
-  - generous: $100/day global, $50/day per client, `warn`
-- Calculated path: omit `profile` and provide required positive `monthly_budget_usd`. Optional positive `daily_budget_usd` defaults to monthly / 30. Applied global cap is min(daily, monthly); per-client cap is min(40% of daily, monthly). `mode` is `block` only when explicitly set to `block`; otherwise it is `warn`.
+| Profile | Global daily | Per-client daily | Mode |
+|---|---:|---:|---|
+| conservative | $5 | $2 | block |
+| balanced | $25 | $10 | warn |
+| generous | $100 | $50 | warn |
 
-This operation replaces the global cap, per-client cap and mode, and clears all per-tool caps. It does not persist across restart. Use `budget_set_limits` when you need to preserve unspecified settings.
+Profiles always retain both global and per-client caps.
 
-### `budget_estimate_cost`
-Read-only estimate. All four fields are required:
-- `input_tokens`, `output_tokens`: non-negative integers.
-- `usd_per_1k_input_tokens`, `usd_per_1k_output_tokens`: finite non-negative USD rates per 1,000 tokens.
+## Requirements and installation
 
-Formula: `input_tokens × input_rate / 1000 + output_tokens × output_rate / 1000`. It uses caller-supplied rates and does not fetch current provider pricing, record spend or check limits.
-
-### `budget_report`
-Read-only current-UTC-day aggregate grouped independently by tool and client. Optional `top` is an integer from 1 to 100 and defaults to 20. It limits the number of rows returned in **each** grouping; it is not a minimum-spend filter. Rows are ordered by USD spend descending. Use `budget_status` for active limits and remaining allowance, or `budget_export` for individual event records.
-
-### `budget_list_profiles`
-Read-only listing of built-in presets and their limits. Takes no arguments and does not apply a profile. Use `budget_auto_configure` to activate one.
-
-### `budget_export`
-Read-only JSON export of individual events recorded for the current UTC day in this process. Includes tool, client, cost, optional note and timestamp. It does not write a file. The event history is in memory, capped at 5,000 retained events overall, and lost on restart.
-
-### `budget_reset`
-Destructive local operation. Clears current in-memory spend counters and all retained event history. It does not change configured limits/mode, reverse charges, cancel provider work or delete provider billing records. Use `budget_export` before resetting if an event copy is needed.
-
-## MCP tool annotations
-
-Read-only tools (`budget_status`, `budget_check`, `budget_estimate_cost`, `budget_report`, `budget_list_profiles`, `budget_export`) are annotated with `readOnlyHint: true`. State-changing tools are annotated with `readOnlyHint: false`; `budget_reset` additionally has `destructiveHint: true`. These hints supplement — and do not replace — the descriptions and schemas.
-
-## Install and run
-
-Requires Node.js 20+.
+Node.js 24 or newer is required for the built-in `node:sqlite` database.
 
 ```bash
 git clone https://github.com/Nawfel1235/MCPSpendShield.git
 cd MCPSpendShield
-npm install
-npm run build
+npm ci
 npm test
 npm start
 ```
-
-MCP client STDIO command after building: `node /absolute/path/to/MCPSpendShield/dist/server.js`.
 
 ## MCP client configuration
 
@@ -120,7 +96,9 @@ MCP client STDIO command after building: `node /absolute/path/to/MCPSpendShield/
       "args": ["/absolute/path/to/MCPSpendShield/dist/server.js"],
       "env": {
         "MCP_BUDGET_DAILY_USD": "25",
-        "MCP_BUDGET_MODE": "warn"
+        "MCP_BUDGET_CLIENT_USD": "10",
+        "MCP_BUDGET_MODE": "block",
+        "MCP_BUDGET_DB_PATH": "/absolute/path/to/data/budget.sqlite"
       }
     }
   }
@@ -130,25 +108,16 @@ MCP client STDIO command after building: `node /absolute/path/to/MCPSpendShield/
 ## Environment variables
 
 | Variable | Default | Description |
-|---|---:|---|
-| `MCP_BUDGET_DAILY_USD` | `25` | Initial global daily USD cap |
-| `MCP_BUDGET_CLIENT_USD` | unset | Optional initial per-client daily USD cap |
-| `MCP_BUDGET_MODE` | `warn` | Initial middleware mode: `warn` or `block` |
-| `MCP_BUDGET_USD_PER_TOKEN` | `0.000002` | Fallback embedded-middleware estimate per token |
+|---|---|---|
+| `MCP_BUDGET_DAILY_USD` | `25` | Initial positive global daily cap |
+| `MCP_BUDGET_CLIENT_USD` | Same as global | Initial positive per-client daily cap |
+| `MCP_BUDGET_MODE` | `warn` | `warn` or `block` |
+| `MCP_BUDGET_DB_PATH` | `.mcp-budget/budget.sqlite` | Persistent SQLite database location |
 
-## Library API
+The initial environment settings are written to the database on first launch. Once the database exists, saved settings take precedence; change them with `budget_set_limits` or `budget_auto_configure`.
 
-- `createMCPSpendShield(options)` / `new MCPSpendShield(options)`
-- `spend.wrapToolHandler(handler, toolName)`
-- `spend.status()` / `spend.reset()`
-- `CostTracker`, `BudgetExceededError`
+## Middleware API
 
-## Development
+The package also exports `createMCPSpendShield`, `MCPSpendShield`, `CostTracker` and `BudgetExceededError` for embedding. The wrapper can report/throw after it has observed a completed handler result; it cannot prevent the underlying provider call unless the integration performs a preflight reservation before calling that provider.
 
-```bash
-npm install
-npm test
-npm pack --dry-run
-```
-
-MIT · Node.js 20+ · TypeScript · MCP STDIO
+MIT · TypeScript · MCP STDIO · SQLite
