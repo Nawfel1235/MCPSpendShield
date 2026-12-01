@@ -1,54 +1,71 @@
-# MCP SpendShield
+# MCP Budget
 
-Node.js/TypeScript cost tracking and daily budget enforcement for MCP tool handlers. Tracks explicit USD costs and token usage, estimates missing usage, and applies global, per-tool, and per-client daily limits.
+Standalone Model Context Protocol server for cost tracking, pre-flight budget checks, spend reports and agent-assisted budget configuration.
+
+## Tools
+
+| Tool | Purpose |
+|---|---|
+| `budget_status` | Current totals, remaining daily allowance and limits |
+| `budget_record_cost` | Record actual USD cost after a provider/tool call |
+| `budget_check` | Check proposed spend before starting work |
+| `budget_set_limits` | Change global, per-client and per-tool limits; select warn/block mode |
+| `budget_auto_configure` | Apply a preset or derive limits from a monthly budget |
+| `budget_estimate_cost` | Estimate cost from input/output tokens and supplied rates |
+| `budget_report` | Aggregate spend by tool and client |
+| `budget_list_profiles` | List built-in presets |
+| `budget_reset` | Clear local counters and event history |
+| `budget_export` | Export event history as JSON |
+
+## Important behavior
+
+MCP Budget does **not** intercept other MCP servers automatically. The agent/integration calls `budget_check` before an operation and `budget_record_cost` after it, ideally using actual provider usage data. The original middleware API remains exported for applications embedding it into their own server.
+
+Counters and event history are process-local memory, reset on restart and daily at UTC midnight. This is not a durable ledger or provider-side hard spending cap. Reset cannot reverse charges already incurred.
 
 ## Install
 
+Requires Node.js 20+.
+
 ```bash
-npm install mcp-spendshield
+git clone https://github.com/Nawfel1235/MCPSpendShield.git
+cd MCPSpendShield
+npm install
+npm run build
+npm test
+npm start
 ```
 
-## Quick start
+MCP client STDIO command after building: `node /absolute/path/to/MCPSpendShield/dist/server.js`.
 
-```ts
-import { createMCPSpendShield } from "mcp-spendshield";
+## MCP client configuration
 
-const spend = createMCPSpendShield({
-  maxDailyUsd: 25,
-  maxPerToolUsd: { deep_research: 5, image_generation: 8 },
-  maxPerClientUsd: 10,
-  mode: "block",
-  estimatedUsdPerToken: 0.000002,
-});
-
-const budgetedSearch = spend.wrapToolHandler(
-  async (args: { query: string }) => providerSearch(args.query),
-  "deep_research",
-);
-
-// Register budgetedSearch as the MCP tool handler.
-const snapshot = spend.status();
-console.log(snapshot);
+```json
+{
+  "mcpServers": {
+    "budget": {
+      "command": "node",
+      "args": ["/absolute/path/to/MCPSpendShield/dist/server.js"],
+      "env": { "MCP_BUDGET_DAILY_USD": "25", "MCP_BUDGET_MODE": "warn" }
+    }
+  }
+}
 ```
 
-The wrapper reads `cost_usd`, `total_cost_usd`, or `cost` from the result, then token usage from a `usage` object. When usage is missing it calls `costEstimator`, or estimates from serialized result length. Client identity is derived from the Bearer token or `context.clientId`, then SHA-256 hashed. Supply `clientIdResolver` when your transport has a trusted client identity.
+## Automatic setup
 
-## Configuration
+Call `budget_auto_configure` with `profile`: `conservative` (5 USD/day, block), `balanced` (25 USD/day, warn), or `generous` (100 USD/day, warn). Or provide `monthly_budget_usd`, optional `daily_budget_usd`, and `mode`. The chosen values are applied to the running server. For real spending, an agent should obtain user approval for the budget first.
 
-| Option | Default | Description |
-| --- | ---: | --- |
-| `maxDailyUsd` | unset | Global daily USD ceiling. |
-| `maxPerToolUsd` | `{}` | Daily ceiling by tool name. |
-| `maxPerClientUsd` | unset | Daily ceiling per client. |
-| `mode` | `warn` | `warn` logs and allows; `block` withholds the result and throws. |
-| `estimatedUsdPerToken` | `0.000001` | Fallback token price. |
-| `costEstimator` | unset | Custom function returning estimated USD cost. |
-| `clientIdResolver` | automatic | Resolve a trusted client identifier from handler context. |
-| `logger` | console | Structured budget event callback. |
+## Environment
 
-**Operational note:** costs are measured after a tool returns. Block mode withholds the result after execution; it cannot undo side effects or guarantee a pre-execution spend cap. Counters are in-memory and process-local, reset at UTC midnight, and do not coordinate across replicas. Use provider-side quotas for hard spending limits.
+| Variable | Default | Description |
+|---|---:|---|
+| `MCP_BUDGET_DAILY_USD` | 25 | Initial daily global limit |
+| `MCP_BUDGET_CLIENT_USD` | unset | Initial per-client daily limit |
+| `MCP_BUDGET_MODE` | warn | Embedded middleware behavior |
+| `MCP_BUDGET_USD_PER_TOKEN` | 0.000002 | Fallback middleware estimate |
 
-## API
+## Library API
 
 - `createMCPSpendShield(options)` / `new MCPSpendShield(options)`
 - `spend.wrapToolHandler(handler, toolName)`
@@ -63,4 +80,4 @@ npm test
 npm pack --dry-run
 ```
 
-Node.js 20+ · TypeScript · MIT
+MIT · Node.js 20+ · TypeScript · MCP STDIO
