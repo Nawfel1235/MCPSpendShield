@@ -11,7 +11,7 @@ const num=(v:unknown,n:string,min=0)=>{if(typeof v!=="number"||!Number.isFinite(
 const str=(v:unknown,n:string,max=120)=>{if(typeof v!=="string"||!v.trim()||v.length>max)throw Error(n+" must be a non-empty string (max "+max+" chars)");return v.trim()};
 const client=(v:unknown)=>typeof v==="string"&&v.trim()?v.trim().slice(0,128):"default";
 const out=(v:unknown)=>({content:[{type:"text" as const,text:JSON.stringify(v,null,2)}]});
-function configure(p:Partial<Limits>){Object.assign(limits,p);budget=createMCPSpendShield({...limits,estimatedUsdPerToken:Number(process.env.MCP_BUDGET_USD_PER_TOKEN??0.000002)});}
+function configure(p:Partial<Limits>){Object.assign(limits,p);budget=createMCPSpendShield({...limits,estimatedUsdPerToken:Number(process.env.MCP_BUDGET_USD_PER_TOKEN??0.000002)});for(const event of events)budget.tracker.record(event.tool,event.client,event.cost_usd);}
 function state(){return {...budget.status(),limits:structuredClone(limits),event_count:events.length,storage:"process-memory; resets on restart and at UTC midnight"};}
 const server=new Server({name:"mcp-budget",version:"2.0.0"},{capabilities:{tools:{}}});
 server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:[
