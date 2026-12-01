@@ -1,10 +1,15 @@
 import { createHash } from "node:crypto";
 
-export type BudgetMode = "warn" | "block";
+export type BudgetMode = "warn" | "block";const RESERVED_IDENTIFIERS = new Set(["__proto__", "prototype", "constructor", "tostring", "valueof", "hasownproperty", "isprototypeof", "propertyisenumerable"]);
+export function validateBudgetIdentifier(value: string, label = "identifier", maxLength = 120): string {
+  const normalized = value.trim();
+  if (!normalized || normalized.length > maxLength || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(normalized) || RESERVED_IDENTIFIERS.has(normalized.toLowerCase())) throw new TypeError(label + " is not a safe identifier");
+  return normalized;
+}
 export interface MCPBudgetOptions {
-  maxDailyUsd?: number | null;
+  maxDailyUsd?: number;
   maxPerToolUsd?: Record<string, number>;
-  maxPerClientUsd?: number | null;
+  maxPerClientUsd?: number;
   mode?: BudgetMode;
   estimatedUsdPerToken?: number;
   costEstimator?: (result: unknown) => number;
@@ -62,11 +67,14 @@ export class MCPSpendShield {
   readonly tracker = new CostTracker();
   readonly options: Required<Pick<MCPBudgetOptions, "mode" | "estimatedUsdPerToken">> & MCPBudgetOptions;
   constructor(options: MCPBudgetOptions = {}) {
-    this.options = { mode: options.mode ?? "warn", estimatedUsdPerToken: options.estimatedUsdPerToken ?? 0.000001, ...options };
+    this.options = { maxDailyUsd: 25, maxPerClientUsd: 25, mode: options.mode ?? "warn", estimatedUsdPerToken: options.estimatedUsdPerToken ?? 0.000001, ...options };
     if (!["warn", "block"].includes(this.options.mode)) throw new RangeError("mode must be 'warn' or 'block'");
-    for (const [key, limit] of Object.entries({ global: options.maxDailyUsd, client: options.maxPerClientUsd, ...options.maxPerToolUsd })) {
-      if (limit !== undefined && limit !== null && (!(limit >= 0) || !Number.isFinite(limit))) throw new RangeError(`${key} limit must be finite and non-negative`);
+    for (const [key, limit] of Object.entries({ global: this.options.maxDailyUsd, client: this.options.maxPerClientUsd, ...options.maxPerToolUsd })) {
+      if (limit === null || limit === undefined || !(limit >= 0) || !Number.isFinite(limit)) throw new RangeError(key + " limit must be finite and non-negative; null is not supported");
     }
+    const safeToolLimits: Record<string, number> = Object.create(null);
+    for (const [key, value] of Object.entries(this.options.maxPerToolUsd ?? {})) safeToolLimits[validateBudgetIdentifier(key, "tool name")] = value;
+    this.options.maxPerToolUsd = safeToolLimits;
     if (this.options.estimatedUsdPerToken < 0) throw new RangeError("estimatedUsdPerToken cannot be negative");
   }
   wrapToolHandler<A, R, C extends BudgetContext = BudgetContext>(
@@ -74,20 +82,20 @@ export class MCPSpendShield {
     toolName: string | ((args: A, context?: C) => string) = "unknown"
   ): BudgetHandler<A, R, C> {
     return async (args, context) => {
-      const name = typeof toolName === "function" ? toolName(args, context) : toolName;
-      const result = await handler(args, context);
+      const name = validateBudgetIdentifier(typeof toolName === "function" ? toolName(args, context) : toolName, "tool name");
       const rawClient = this.options.clientIdResolver?.(context ?? {}) ?? this.getClientId(context);
-      const client = hash(rawClient || "anonymous");
+      const client = hash(validateBudgetIdentifier(rawClient || "anonymous", "client identifier", 128));
+      const result = await handler(args, context);
       const cost = this.extractCost(result);
       this.tracker.record(name, client, cost);
       const totals = this.tracker.totals();
       const violations: Array<[string, number, number]> = [];
-      const globalLimit = this.options.maxDailyUsd ?? null;
+      const globalLimit = this.options.maxDailyUsd!;
       if (globalLimit !== null && totals.daily > globalLimit) violations.push(["global", totals.daily, globalLimit]);
       const toolLimit = this.options.maxPerToolUsd?.[name];
       const toolSpent = totals.tools.get(name) ?? 0;
       if (toolLimit !== undefined && toolSpent > toolLimit) violations.push([`tool:${name}`, toolSpent, toolLimit]);
-      const clientLimit = this.options.maxPerClientUsd ?? null;
+      const clientLimit = this.options.maxPerClientUsd!
       const clientSpent = totals.clients.get(client) ?? 0;
       if (clientLimit !== null && clientSpent > clientLimit) violations.push([`client:${client.slice(0, 12)}`, clientSpent, clientLimit]);
       for (const [scope, spent, limit] of violations) {
@@ -101,7 +109,7 @@ export class MCPSpendShield {
       return result as R;
     };
   }
-  status(): BudgetStatus { return this.tracker.status(this.options.maxDailyUsd ?? null); }
+  status(): BudgetStatus { return this.tracker.status(this.options.maxDailyUsd!); }
   reset(): void { this.tracker.reset(); }
   private getClientId(context?: BudgetContext): string {
     const authorization = header(context?.headers, "authorization") ?? "";

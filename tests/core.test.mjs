@@ -20,3 +20,19 @@ test("estimates cost from token usage", async () => {
   await spend.wrapToolHandler(async () => ({ usage: { prompt_tokens: 10, completion_tokens: 5 } }), "llm")({});
   assert.equal(spend.status().daily_total, 0.15);
 });
+
+test("middleware rejects prototype-sensitive tool and client identifiers before execution", async () => {
+  const spend = createMCPSpendShield({ maxDailyUsd: 10, maxPerClientUsd: 10, clientIdResolver: () => "constructor" });
+  let called = false;
+  const fn = spend.wrapToolHandler(async () => { called = true; return { cost_usd: 1 }; }, "safe.tool");
+  await assert.rejects(fn({}), /safe identifier/i);
+  assert.equal(called, false);
+  const badTool = spend.wrapToolHandler(async () => { called = true; }, "__proto__");
+  await assert.rejects(badTool({}), /safe identifier/i);
+  assert.equal(called, false);
+});
+
+test("middleware refuses null or unlimited budget caps", () => {
+  assert.throws(() => createMCPSpendShield({ maxDailyUsd: null }), /null is not supported/i);
+  assert.throws(() => createMCPSpendShield({ maxPerClientUsd: null }), /null is not supported/i);
+});
