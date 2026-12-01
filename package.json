@@ -1,15 +1,16 @@
 {
-  "name": "mcp-spendshield",
-  "version": "1.0.0",
-  "description": "Node.js MCP cost tracking and daily budget enforcement middleware.",
+  "name": "mcp-budget",
+  "version": "2.0.0",
+  "description": "Standalone MCP server for spend tracking, budget policies, cost estimates and automated budget configuration.",
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=20" },
+  "engines": {"node": ">=20"},
   "files": ["dist", "README.md", "LICENSE"],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
-  "scripts": { "clean": "node -e \"import('node:fs').then(fs=>fs.rmSync('dist',{recursive:true,force:true}))\"", "build": "npm run clean && tsc -p tsconfig.json", "test": "npm run build && node --test" },
-  "devDependencies": { "typescript": "^5.9.3", "@types/node": "^24.10.1" },
-  "keywords": ["mcp", "fastmcp", "middleware", "cost-tracking", "budget", "observability"]
+  "exports": {".": {"types": "./dist/index.d.ts", "import": "./dist/index.js"}},
+  "scripts": {"clean":"node -e \"import('node:fs').then(fs=>fs.rmSync('dist',{recursive:true,force:true}))\"","build":"npm run clean && tsc -p tsconfig.json","test":"npm run build && node --test","start":"node dist/server.js","mcp":"npm run build && npm start"},
+  "dependencies": {"@modelcontextprotocol/sdk":"^1.12.1"},
+  "devDependencies": {"typescript":"^5.9.3","@types/node":"^24.10.1"},
+  "keywords":["mcp","budget","cost-tracking","spend-management","usage-reporting","stdio-server"]
 }
